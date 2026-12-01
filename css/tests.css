@@ -1,0 +1,7 @@
+body { font-family: system-ui, "Malgun Gothic", sans-serif; margin: 24px; line-height: 1.5; color: #0b0b0b; background: #fcfcfb; }
+h1 { font-size: 1.25rem; }
+#summary { font-weight: 700; }
+#summary[data-result="pass"] { color: #006300; }
+#summary[data-result="fail"] { color: #d03b3b; }
+li.fail { color: #d03b3b; font-weight: 700; }
+li { font-size: 0.875rem; }
