@@ -1,7 +1,8 @@
 // 내보내기: 백업(JSON), 표(CSV), 캘린더(ICS). 파일은 이 기기에서 만들어 저장·공유만 한다.
 import * as db from './db.js';
-import { METRIC, tagLabel } from './ranges.js';
+import { METRIC, tagLabel, SIDE_EFFECTS, EFFECT_LEVELS } from './ranges.js';
 import { classify } from './classify.js';
+import { SHOT_DRUG, siteLabel } from './shot.js';
 import { localDate, localTime, pad2, addDays } from './util.js';
 
 export function downloadBlob(name, blob) {
@@ -73,6 +74,16 @@ export function buildCSV() {
       rows.push([...base, '', r.v[f.key], f.unit, tag, label, memo]);
     }
   }
+  // \uB2E4\uC774\uC5B4\uD2B8 \uC8FC\uC0AC\uC640 \uC8FC\uC0AC \uB4A4 \uC99D\uC0C1\uB3C4 \uAC19\uC740 \uD45C\uC5D0 \uC774\uC5B4 \uBD99\uC778\uB2E4
+  for (const s of [...db.store.shots].reverse()) {
+    const drug = SHOT_DRUG[s.drug];
+    rows.push([s.d, localTime(s.ts), '\uB2E4\uC774\uC5B4\uD2B8 \uC8FC\uC0AC', drug ? drug.name : s.drug, s.dose, 'mg', siteLabel(s.site), '', s.memo || '']);
+  }
+  const effectName = Object.fromEntries(SIDE_EFFECTS);
+  const levelName = Object.fromEntries(EFFECT_LEVELS.map(([k, name]) => [k, name]));
+  for (const e of [...db.store.effects].reverse()) {
+    rows.push([e.d, localTime(e.ts), '\uC8FC\uC0AC \uB4A4 \uC99D\uC0C1', e.symptoms.map((k) => effectName[k]).join(' \u00B7 '), '', '', levelName[e.severity] || '', '', e.memo || '']);
+  }
   return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
 }
 
@@ -99,4 +110,42 @@ export function buildICS(a) {
   if (a.memo) lines.push(`DESCRIPTION:${icsText(a.memo)}`);
   lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText('병원 진료 알림')}`, 'TRIGGER:-P1D', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR');
   return lines.join('\r\n');
+}
+
+// ── 되풀이 알람을 폰 캘린더에 넣는 파일 ─────────────────────────────
+// 앱이 꺼져 있어도 폰 캘린더가 정한 시각에 알려 준다. events: [{ uid, date, time, rule, title, desc }]
+function repeatICS(events) {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//health-note//KO', 'CALSCALE:GREGORIAN'];
+  for (const ev of events) {
+    const [hh, mm] = ev.time.split(':').map(Number);
+    lines.push(
+      'BEGIN:VEVENT', `UID:${ev.uid}@health-note`, `DTSTAMP:${stamp}`,
+      `DTSTART:${ev.date.replace(/-/g, '')}T${pad2(hh)}${pad2(mm)}00`, 'DURATION:PT10M', `RRULE:${ev.rule}`,
+      `SUMMARY:${icsText(ev.title)}`);
+    if (ev.desc) lines.push(`DESCRIPTION:${icsText(ev.desc)}`);
+    lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(ev.title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
+// 약 먹는 때마다 날마다 되풀이되는 일정. 알람을 켠 약이 없으면 ''.
+export function buildMedAlarmICS({ times, slots, meds, today }) {
+  const events = [];
+  for (const [slot, slotName] of slots) {
+    const list = meds.filter((m) => m.active && m.alarm !== false && m.slots.includes(slot));
+    if (!list.length || !times[slot]) continue;
+    events.push({
+      uid: `med-${slot}`, date: today, time: times[slot], rule: 'FREQ=DAILY', title: `${slotName} 약 먹기`,
+      desc: list.map((m) => (m.dose ? `${m.name} ${m.dose}` : m.name)).join('\n'),
+    });
+  }
+  return events.length ? repeatICS(events) : '';
+}
+
+// 주사 맞는 날: 다음 주사일부터 간격(일)마다 되풀이
+export function buildShotAlarmICS({ nextD, time, name, intervalDays }) {
+  const rule = intervalDays % 7 === 0 ? `FREQ=WEEKLY;INTERVAL=${intervalDays / 7}` : `FREQ=DAILY;INTERVAL=${intervalDays}`;
+  return repeatICS([{ uid: 'shot', date: nextD, time, rule, title: `${name} 주사 맞는 날`, desc: '내 건강수첩에서 넣은 알림' }]);
 }

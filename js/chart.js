@@ -25,7 +25,13 @@ const dayLabel = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d
 const whenLabel = (t) => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 
 // opts: { series:[{name, cls:'s1'|'s2', points:[{t, y, note?}]}], band:{from,to,label}|null,
-//         refs:[{y,label}], unit, yFmt, t0, t1, height, label, tipWhen }
+//         refs:[{y,label}], unit, yFmt, t0, t1, height, label, tipWhen,
+//         markers:[{t, label}]  세로 점선(예: 주사 맞은 날)과 그 위의 짧은 글자,
+//         yMin                  세로축 아래 끝을 이 값으로 고정,
+//         area                  선 아래를 옅게 칠한다(계열이 하나일 때),
+//         dots:false            점을 찍지 않는다(촘촘한 곡선),
+//         endLabel:false        끝점 값을 적지 않는다,
+//         nowMark:{t, y, text}  "지금" 위치에 빈 동그라미와 글자 }
 export function lineChart(host, opts) {
   let lastW = 0;
   let ro = null;
@@ -34,14 +40,15 @@ export function lineChart(host, opts) {
     const W = Math.max(220, Math.floor(host.clientWidth || 320));
     lastW = W;
     clear(host);
-    const { series, band = null, refs = [], unit = '', height = 230 } = opts;
+    const { series, band = null, refs = [], unit = '', height = 230, markers = [] } = opts;
     const yFmt = opts.yFmt || ((v) => String(v));
     const all = series.flatMap((s) => s.points);
     if (!all.length) {
       host.append(h('p', { class: 'muted', text: '표시할 기록이 없습니다.' }));
       return;
     }
-    const M = { l: 42, r: 46, t: 16, b: 26 }; // 오른쪽 여백은 끝점 값을 적는 자리
+    // 오른쪽 여백은 끝점 값을 적는 자리, 위쪽은 세로 점선의 글자 자리
+    const M = { l: 42, r: 46, t: markers.length ? 30 : 16, b: 26 };
     const pw = W - M.l - M.r;
     const ph = height - M.t - M.b;
 
@@ -59,7 +66,7 @@ export function lineChart(host, opts) {
       }
     }
     const padY = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1;
-    const tk = ticksFor(lo - padY, hi + padY, 4);
+    const tk = ticksFor(opts.yMin != null ? opts.yMin : lo - padY, hi + padY, 4);
     const y0 = tk[0];
     const y1 = tk[tk.length - 1];
     const X = (t) => M.l + ((t - t0) / (t1 - t0)) * pw;
@@ -101,22 +108,56 @@ export function lineChart(host, opts) {
       root.append(svg('text', { class: 'tick ref-tick', x: M.l - 6, y: y + 4, 'text-anchor': 'end', text: yFmt(r.y) }));
     }
 
+    // 세로 점선 표시(주사 맞은 날 등). 글자는 서로 겹치지 않을 때만 적는다.
+    let lastLblX = -Infinity;
+    let lastLbl = '';
+    const sameGap = opts.markerGap || 34; // 같은 글자가 이어질 때 다시 적는 간격(px)
+    for (const mk of markers) {
+      if (mk.t < t0 || mk.t > t1) continue;
+      const x = X(mk.t);
+      root.append(svg('line', { class: 'mark-line', x1: x.toFixed(1), x2: x.toFixed(1), y1: M.t - 5, y2: M.t + ph }));
+      if (mk.label && (x - lastLblX >= sameGap || (mk.label !== lastLbl && x - lastLblX >= 18))) {
+        root.append(svg('text', { class: 'mark-lbl', x: x.toFixed(1), y: M.t - 10, 'text-anchor': 'middle', text: mk.label }));
+        lastLblX = x;
+        lastLbl = mk.label;
+      }
+    }
+
     // 선과 점
     series.forEach((s) => {
       const pts = s.points;
       if (!pts.length) return;
       if (pts.length > 1) {
         const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+        if (opts.area) {
+          root.append(svg('path', { class: `area ${s.cls}`, d: `${d}L${X(pts[pts.length - 1].t).toFixed(1)},${Y(y0).toFixed(1)}L${X(pts[0].t).toFixed(1)},${Y(y0).toFixed(1)}Z` }));
+        }
         root.append(svg('path', { class: `line ${s.cls}`, d }));
       }
-      const showDots = pts.length <= 20;
-      pts.forEach((p, i) => {
-        if (showDots || i === pts.length - 1) root.append(svg('circle', { class: `dot ${s.cls}`, cx: X(p.t).toFixed(1), cy: Y(p.y).toFixed(1), r: 4 }));
-      });
+      if (opts.dots !== false) {
+        const showDots = pts.length <= 20;
+        pts.forEach((p, i) => {
+          if (showDots || i === pts.length - 1) root.append(svg('circle', { class: `dot ${s.cls}`, cx: X(p.t).toFixed(1), cy: Y(p.y).toFixed(1), r: 4 }));
+        });
+      }
       // 끝점에만 값을 적는다 (이름은 범례가 알려 준다)
-      const last = pts[pts.length - 1];
-      root.append(svg('text', { class: 'end-lbl', x: X(last.t) + 9, y: Y(last.y) + 4, text: yFmt(last.y) }));
+      if (opts.endLabel !== false) {
+        const last = pts[pts.length - 1];
+        root.append(svg('text', { class: 'end-lbl', x: X(last.t) + 9, y: Y(last.y) + 4, text: yFmt(last.y) }));
+      }
     });
+
+    // "지금" 표시: 빈 동그라미 + 값
+    if (opts.nowMark && opts.nowMark.t >= t0 && opts.nowMark.t <= t1) {
+      const nx = X(opts.nowMark.t);
+      const ny = Y(opts.nowMark.y);
+      // 글자는 점의 오른쪽 위에 둔다(내려가는 곡선과 겹치지 않는 쪽). 오른쪽 끝에 붙었을 때만 왼쪽.
+      const left = nx > W - M.r - 4;
+      root.append(svg('circle', { class: 'now-dot', cx: nx.toFixed(1), cy: ny.toFixed(1), r: 5.5 }));
+      if (opts.nowMark.text) {
+        root.append(svg('text', { class: 'end-lbl', x: nx + (left ? -9 : 9), y: ny - 9, 'text-anchor': left ? 'end' : 'start', text: opts.nowMark.text }));
+      }
+    }
 
     // 짚어 보기: 세로선이 가장 가까운 기록에 붙고, 그 시점의 모든 값을 보여 준다
     const times = [...new Set(all.map((p) => p.t))].sort((a, b) => a - b);

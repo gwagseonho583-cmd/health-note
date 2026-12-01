@@ -8,11 +8,19 @@ import * as stats from './views/stats.js';
 import * as settings from './views/settings.js';
 import * as reference from './views/reference.js';
 import { meds, appts } from './views/care.js';
+import * as items from './views/items.js';
+import * as shot from './views/shot.js';
+import * as alarms from './views/alarms.js';
+import { startAlarms } from './alarm.js';
 
 const TABS = [['today', '오늘', 'home'], ['input', '입력', 'pluscircle'], ['records', '기록', 'list'], ['stats', '통계', 'bars'], ['more', '설정', 'sliders']];
-const VIEWS = { today, input, records, stats, more: settings, ref: reference, meds, appts };
-const TITLES = { today: '내 건강수첩', input: '입력', records: '기록', stats: '통계', more: '설정', ref: '정상 범위 기준표', meds: '약 관리', appts: '병원 일정' };
-const PARENT = { ref: 'more', meds: 'more', appts: 'more' };
+const VIEWS = { today, input, records, stats, more: settings, ref: reference, meds, appts, items, shot, alarms };
+const TITLES = {
+  today: '내 건강수첩', input: '입력', records: '기록', stats: '통계', more: '설정', ref: '정상 범위 기준표', meds: '약 관리', appts: '병원 일정',
+  items: '항목 편집', shot: '다이어트 주사 기록', alarms: '알람 설정',
+};
+// 아래 탭에 없는 화면: 어느 탭에 속하는지(뒤로 가기 단추가 생긴다)
+const PARENT = { ref: 'more', meds: 'more', appts: 'more', items: 'more', alarms: 'more', shot: 'today' };
 
 const view = document.getElementById('view');
 const title = document.getElementById('title');
@@ -68,7 +76,14 @@ async function start() {
   back.append(icon('back'));
   back.addEventListener('click', () => {
     if (history.length > 1) history.back();
-    else location.hash = '#/more';
+    else location.hash = `#/${PARENT[parseHash().name] || 'today'}`;
+  });
+  // 다른 창에 예전 판이 열려 있으면 저장소를 올릴 수 없다: 그 창을 닫으라고 알린다
+  window.addEventListener('health-note-blocked', () => {
+    if (!view.children.length) {
+      view.append(h('div', { class: 'card' },
+        h('p', { text: '다른 창이나 탭에 내 건강수첩이 열려 있습니다. 그쪽을 닫으면 바로 이어집니다.' })));
+    }
   });
   try {
     await db.init();
@@ -82,6 +97,7 @@ async function start() {
   window.addEventListener('hashchange', route);
   if (!location.hash) history.replaceState(null, '', '#/today');
   route();
+  startAlarms();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { /* 오프라인 기능 없이 계속 */ });
 }
 

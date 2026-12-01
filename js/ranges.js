@@ -38,6 +38,9 @@ export const SOURCES = {
   nsf:   { text: '미국수면재단(National Sleep Foundation) 권장 수면 시간', url: 'https://www.thensf.org/sleep-duration' },
   pa:    { text: '보건복지부 「한국인을 위한 신체활동 지침」', url: '' },
   water: { text: '2020 한국인 영양소 섭취기준 (성별·나이별 충분섭취량이 다름)', url: '' },
+  mounjaro:   { text: '마운자로(터제파타이드) 미국 허가사항: 반감기 약 5일 · 최고 농도 도달 8~72시간 · 주사 부위', url: 'https://uspl.lilly.com/mounjaro/mounjaro.html' },
+  mounjaroKr: { text: '한국릴리 마운자로 안내: 용량 올리는 방법 · 투여를 잊은 경우', url: 'https://www.lilly.com/kr/our-medicines/mounjaro-faq' },
+  wegovy:     { text: '위고비(세마글루티드) 미국 허가사항: 반감기 약 1주 · 최고 농도 도달 1~3일 · 용량 단계 · 놓친 투여 · 주사 부위', url: 'https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ee06186f-2aa3-4990-a760-757579d8f77b' },
 };
 
 // ── 혈압 (대한고혈압학회 2022) ──────────────────────────────────────
@@ -177,6 +180,53 @@ export const SLEEP = {
 // ── 생활 습관 목표 ──────────────────────────────────────────────────
 export const EXERCISE = { weeklyMin: 150, weeklyMax: 300, strengthDays: 2 };
 export const DEFAULT_GOALS = { steps: 7000, waterMl: 1000 };
+export const DEFAULT_WATER_QUICK = [200, 300]; // 오늘 화면의 물 빠른 단추(mL)
+
+// ── 알람 기본 시각 (알람 설정에서 바꾼다) ───────────────────────────
+export const DEFAULT_ALARM_TIMES = { morning: '08:00', noon: '12:30', evening: '18:30', bed: '22:00' };
+
+// ── 다이어트 주사 (주 1회 맞는 주사) ────────────────────────────────
+// halfLifeH(반감기)·tmaxText(최고 농도 도달 시간)는 제품 허가사항에 적힌 값이다.
+// peakH는 「예상 체내 용량」 그래프를 그리려고 그 범위 안에서 고른 가정값이다.
+export const SHOT_DRUGS = [
+  { id: 'mounjaro', name: '마운자로', generic: '터제파타이드', doses: [2.5, 5, 7.5, 10, 12.5, 15], intervalDays: 7,
+    halfLifeH: 120, halfLifeText: '약 5일', tmaxText: '8~72시간', peakH: 24, peakText: '하루쯤',
+    sources: ['mounjaro', 'mounjaroKr'],
+    schedule: '주 1회, 같은 요일에 맞습니다. 시작 용량은 2.5mg(4주)이고 그 뒤 5mg으로 올립니다. 더 올릴 때는 지금 용량을 4주 이상 맞은 뒤 2.5mg씩 올리며 최대 15mg입니다.',
+    missed: '맞는 날을 놓쳤으면 4일(96시간) 안에는 가능한 한 빨리 맞고, 4일이 넘었으면 건너뛰고 다음 정해진 날에 맞습니다.',
+    extra: ['맞는 요일을 바꿀 때는 두 주사 사이를 3일(72시간) 이상 띄웁니다.'] },
+  { id: 'wegovy', name: '위고비', generic: '세마글루티드', doses: [0.25, 0.5, 1, 1.7, 2.4], intervalDays: 7,
+    halfLifeH: 168, halfLifeText: '약 1주', tmaxText: '1~3일', peakH: 48, peakText: '이틀쯤',
+    sources: ['wegovy'],
+    schedule: '주 1회, 같은 요일에 맞습니다. 0.25mg(1~4주) → 0.5mg(5~8주) → 1mg(9~12주) → 1.7mg(13~16주) 순서로 올리고, 유지 용량은 1.7mg 또는 2.4mg입니다.',
+    missed: '맞는 날을 놓쳤으면, 다음 정해진 날까지 2일 넘게 남았을 때는 가능한 한 빨리 맞고 2일이 안 남았을 때는 건너뜁니다. 두 번 이상 연달아 놓쳤으면 용량을 처방받은 곳과 상의하세요.',
+    extra: [] },
+];
+export const SHOT_COMMON_NOTES = [
+  '주사 부위는 배, 허벅지, 위팔입니다. 맞을 때마다 부위를 바꿉니다. (마운자로의 위팔 뒤쪽은 다른 사람이 놓아 줄 때)',
+  '용량과 맞는 날은 처방받은 병원·약국의 안내가 우선입니다.',
+];
+
+// 그림은 거울처럼 본다: 그림 왼쪽이 내 왼쪽. x·y는 몸 그림(40×56) 안의 점 위치.
+export const SHOT_SITES = [
+  { id: 'abd-lu', label: '복부 - 왼쪽 위', x: 16.2, y: 21.5 },
+  { id: 'abd-ll', label: '복부 - 왼쪽 아래', x: 16.2, y: 29 },
+  { id: 'abd-ru', label: '복부 - 오른쪽 위', x: 23.8, y: 21.5 },
+  { id: 'abd-rl', label: '복부 - 오른쪽 아래', x: 23.8, y: 29 },
+  { id: 'thigh-l', label: '왼쪽 허벅지', x: 14.6, y: 41 },
+  { id: 'thigh-r', label: '오른쪽 허벅지', x: 25.4, y: 41 },
+  { id: 'arm-l', label: '왼팔 위', x: 8.6, y: 21 },
+  { id: 'arm-r', label: '오른팔 위', x: 31.4, y: 21 },
+];
+
+// 주사 뒤 겪은 증상 기록에 쓰는 보기
+export const SIDE_EFFECTS = [
+  ['nausea', '메스꺼움'], ['vomit', '구토'], ['diarrhea', '설사'], ['constipation', '변비'], ['pain', '복통'],
+  ['bloat', '소화불량·더부룩함'], ['reflux', '속쓰림·역류'], ['appetite', '식욕 저하'], ['fatigue', '피로'],
+  ['headache', '두통'], ['dizzy', '어지러움'], ['site', '주사 부위 반응'], ['hair', '탈모'], ['other', '기타'],
+];
+export const EFFECT_LEVELS = [[1, '가벼움', 'watch'], [2, '보통', 'caution'], [3, '심함', 'danger']];
+export const EFFECT_NOTE = '증상이 심하거나 오래가면 처방받은 병원에 알리세요. 심한 복통이 계속되거나 구토가 멈추지 않으면 바로 진료를 받으세요.';
 
 // ── 항목 목록 (입력 화면·기록·통계가 모두 이 순서를 따른다) ─────────
 export const METRICS = [
@@ -242,14 +292,16 @@ export const METRICS = [
   { id: 'steps', name: '걸음 수', unit: '보', group: 'habit', input: 'number',
     fields: [{ key: 'count', label: '걸음 수', unit: '보', min: 0, max: 100000, step: 1 }],
     sources: [],
-    notes: ['걸음 수는 공식 정상 기준이 없어서 직접 정한 목표와 비교합니다.'] },
-  { id: 'exercise', name: '운동', unit: '분', group: 'habit', input: 'wheel',
-    fields: [{ key: 'min', label: '운동 시간', unit: '분', min: 5, max: 300, step: 5, def: 30 }],
-    tags: [['mod', '중강도 유산소'], ['vig', '고강도 유산소'], ['strength', '근력']], tagRequired: true,
-    sources: ['pa'],
     notes: [
-      '권장: 중강도 유산소 주 150–300분(또는 고강도 75–150분)과 근력 운동 주 2일 이상. 65세 이상은 균형 운동 주 3일을 더합니다.',
-      '중강도는 숨이 조금 차지만 대화할 수 있는 정도(빠르게 걷기), 고강도는 대화가 어려운 정도(달리기)입니다. 고강도 1분은 중강도 2분으로 계산합니다.',
+      '걸음 수는 공식 정상 기준이 없어서 직접 정한 목표와 비교합니다.',
+      '웹앱은 폰에 들어 있는 만보기 센서 값을 읽을 수 없습니다. 「오늘」 화면의 「측정」은 화면이 켜져 있는 동안 폰의 움직임으로 걸음을 셉니다.',
+    ] },
+  { id: 'water', name: '물', unit: 'mL', group: 'habit', input: 'number',
+    fields: [{ key: 'ml', label: '마신 양', unit: 'mL', min: 10, max: 3000, step: 10 }],
+    sources: ['water'],
+    notes: [
+      '필요한 수분량은 성별·나이·활동량에 따라 달라서 직접 정한 목표와 비교합니다.',
+      '신장·심장 질환으로 수분을 제한해야 하는 분은 의사 지시를 따르세요.',
     ] },
   { id: 'sleep', name: '수면', unit: '', group: 'habit', input: 'wheel',
     fields: [
@@ -258,12 +310,13 @@ export const METRICS = [
     ],
     sources: ['nsf'],
     notes: ['권장 수면 시간은 성인 7–9시간, 65세 이상 7–8시간입니다.', '개인차가 있어서 6~10시간도 적절할 수 있습니다.'] },
-  { id: 'water', name: '물', unit: 'mL', group: 'habit', input: 'number',
-    fields: [{ key: 'ml', label: '마신 양', unit: 'mL', min: 10, max: 3000, step: 10 }],
-    sources: ['water'],
+  { id: 'exercise', name: '운동', unit: '분', group: 'habit', input: 'wheel',
+    fields: [{ key: 'min', label: '운동 시간', unit: '분', min: 5, max: 300, step: 5, def: 30 }],
+    tags: [['mod', '중강도 유산소'], ['vig', '고강도 유산소'], ['strength', '근력']], tagRequired: true,
+    sources: ['pa'],
     notes: [
-      '필요한 수분량은 성별·나이·활동량에 따라 달라서 직접 정한 목표와 비교합니다.',
-      '신장·심장 질환으로 수분을 제한해야 하는 분은 의사 지시를 따르세요.',
+      '권장: 중강도 유산소 주 150–300분(또는 고강도 75–150분)과 근력 운동 주 2일 이상. 65세 이상은 균형 운동 주 3일을 더합니다.',
+      '중강도는 숨이 조금 차지만 대화할 수 있는 정도(빠르게 걷기), 고강도는 대화가 어려운 정도(달리기)입니다. 고강도 1분은 중강도 2분으로 계산합니다.',
     ] },
 ];
 

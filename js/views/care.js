@@ -15,16 +15,20 @@ function emptyCard(text) {
 function renderMeds(root) {
   const list = h('div', {});
   root.append(
-    h('p', { class: 'muted pad small', text: '등록한 약은 「오늘」 화면에서 먹었는지 체크합니다. 앱이 꺼져 있을 때 울리는 알람은 없습니다.' }),
+    h('p', { class: 'muted pad small' },
+      '등록한 약은 「오늘」 화면에서 먹었는지 체크합니다. 먹을 시간이 되면 알람이 울리는데, 앱이 열려 있을 때만 울립니다. 시각과 꺼져 있을 때 알림 받는 방법은 ',
+      h('a', { class: 'link', href: '#/alarms', text: '알람 설정' }), '에 있습니다.'),
     list,
     h('button', { type: 'button', class: 'btn primary wide', onclick: () => openForm(null) }, icon('plus', 20), '약 추가'));
 
   function draw() {
     clear(list);
     if (!db.store.meds.length) { list.append(emptyCard('등록한 약이 없습니다.')); return; }
+    const times = db.alarmPrefs().times;
     const card = h('div', { class: 'card list-card' });
     for (const med of db.store.meds) {
-      const sub = [med.slots.map(slotName).join(' · '), med.active ? '' : '복용 중단', med.note].filter(Boolean).join(' · ');
+      const when = med.slots.map((k) => (med.alarm !== false && med.active ? `${slotName(k)} ${fmtClock(times[k])}` : slotName(k))).join(' · ');
+      const sub = [when, med.active ? (med.alarm === false ? '알람 끔' : '') : '복용 중단', med.note].filter(Boolean).join(' · ');
       card.append(h('button', { type: 'button', class: `item-row${med.active ? '' : ' off'}`, onclick: () => openForm(med) },
         h('span', { class: 'item-ic' }, icon('pill', 20)),
         h('span', { class: 'item-main' },
@@ -36,7 +40,9 @@ function renderMeds(root) {
   }
 
   function openForm(med) {
-    const state = { name: med ? med.name : '', dose: med ? med.dose : '', note: med ? med.note : '', slots: new Set(med ? med.slots : ['morning']) };
+    const state = { name: med ? med.name : '', dose: med ? med.dose : '', note: med ? med.note : '', slots: new Set(med ? med.slots : ['morning']), alarm: med ? med.alarm !== false : true };
+    const alarmCb = h('input', { type: 'checkbox', id: 'med-alarm', checked: state.alarm });
+    alarmCb.addEventListener('change', () => { state.alarm = alarmCb.checked; });
     const slotRow = h('div', { class: 'chips' }, db.SLOTS.map(([k, name]) => {
       const b = h('button', { type: 'button', class: 'chip', text: name });
       const sync = () => { b.classList.toggle('on', state.slots.has(k)); b.setAttribute('aria-pressed', state.slots.has(k) ? 'true' : 'false'); };
@@ -48,7 +54,7 @@ function renderMeds(root) {
     save.addEventListener('click', async () => {
       if (!state.name.trim()) { toast('약 이름을 넣어 주세요'); return; }
       if (!state.slots.size) { toast('먹는 때를 하나 이상 골라 주세요'); return; }
-      await db.saveMed({ ...(med || {}), name: state.name, dose: state.dose, note: state.note, slots: [...state.slots] });
+      await db.saveMed({ ...(med || {}), name: state.name, dose: state.dose, note: state.note, slots: [...state.slots], alarm: state.alarm });
       sheet.close();
       toast('저장했습니다');
       draw();
@@ -74,6 +80,7 @@ function renderMeds(root) {
       field('약 이름', textInput(state.name, { placeholder: '예: 혈압약', onInput: (v) => { state.name = v; } })),
       field('용량 (선택)', textInput(state.dose, { placeholder: '예: 1알', onInput: (v) => { state.dose = v; } })),
       h('div', { class: 'field' }, h('span', { class: 'field-label', text: '먹는 때' }), slotRow),
+      h('label', { class: 'check-row', for: 'med-alarm' }, alarmCb, h('span', { text: '먹을 시간에 알람 울리기' })),
       field('메모 (선택)', textInput(state.note, { max: 200, placeholder: '예: 식후 30분', onInput: (v) => { state.note = v; } })),
       buttons));
   }

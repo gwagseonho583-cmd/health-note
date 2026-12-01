@@ -1,5 +1,5 @@
 // 통계 화면: 항목·기간 선택 → 평균 → 추이 그래프 → 구간별 비율 → 표
-import { METRICS, METRIC, LIPID, LIPID_KEYS, EXERCISE } from '../ranges.js';
+import { METRIC, LIPID, LIPID_KEYS, EXERCISE } from '../ranges.js';
 import { classify, bandSet, hintFor, normalWeightRange, segmentsFor, exerciseSummary, durText, round1 } from '../classify.js';
 import * as db from '../db.js';
 import { h, chips, badge } from '../ui.js';
@@ -266,11 +266,15 @@ function draw(body, charts) {
 }
 
 export function render(root, r) {
+  // 항목 줄에는 켜 둔 항목만 보인다 (꺼 둔 항목을 주소로 직접 연 경우에는 그 항목도 끼워 넣는다)
+  const shown = db.shownMetrics();
   if (METRIC[r.arg]) st.type = r.arg;
+  else if (shown.length && !shown.some((m) => m.id === st.type)) st.type = shown[0].id;
+  const chipList = shown.some((m) => m.id === st.type) ? shown : [...shown, METRIC[st.type]];
   const charts = [];
   const body = h('div', { class: 'stats-body' });
   root.append(
-    chips(METRICS.map((m) => [m.id, m.name]), st.type, (id) => go(`#/stats/${id}`), { scroll: true, label: '항목 선택' }),
+    chips(chipList.map((m) => [m.id, m.name]), st.type, (id) => go(`#/stats/${id}`), { scroll: true, label: '항목 선택' }),
     chips(PERIODS, st.period, (p) => { st.period = p; go(`#/stats/${st.type}`); }, { label: '기간' }),
     body);
   draw(body, charts);

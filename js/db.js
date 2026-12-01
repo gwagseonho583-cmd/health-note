@@ -1,11 +1,12 @@
 // 저장소 — 기록은 이 기기의 IndexedDB에만 저장한다(서버 없음).
 // 양이 적어서 시작할 때 전부 메모리(store)로 읽고, 화면은 store만 본다.
-import { METRIC, DEFAULT_GOALS } from './ranges.js';
+import { METRIC, TYPE_IDS, DEFAULT_GOALS, DEFAULT_WATER_QUICK, DEFAULT_ALARM_TIMES, SHOT_DRUGS, SHOT_SITES, SIDE_EFFECTS } from './ranges.js';
 import { localDate, uid } from './util.js';
 
 const DB_NAME = 'health-note';
-const DB_VERSION = 1;
-const STORE_NAMES = ['records', 'meds', 'medLogs', 'appointments', 'settings'];
+// 2: 다이어트 주사(shots)·증상(effects) 저장 칸 추가. 예전 기록은 그대로 둔다.
+const DB_VERSION = 2;
+const STORE_NAMES = ['records', 'meds', 'medLogs', 'appointments', 'settings', 'shots', 'effects'];
 
 export const SLOTS = [['morning', '아침'], ['noon', '점심'], ['evening', '저녁'], ['bed', '취침 전']];
 const SLOT_KEYS = SLOTS.map(([k]) => k);
@@ -27,7 +28,7 @@ const V_KEYS = {
   water: { keys: ['ml'], required: 1 },
 };
 
-export const store = { records: [], meds: [], medLogs: new Map(), appts: [], settings: {} };
+export const store = { records: [], meds: [], medLogs: new Map(), appts: [], settings: {}, shots: [], effects: [] };
 
 let dbPromise = null;
 
@@ -41,7 +42,14 @@ function openDB() {
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: name === 'settings' ? 'key' : 'id' });
         }
       };
-      rq.onsuccess = () => resolve(rq.result);
+      // 다른 창에 예전 판이 열려 있으면 그 창이 닫힐 때까지 기다린다 (app.js가 안내를 띄운다)
+      rq.onblocked = () => window.dispatchEvent(new Event('health-note-blocked'));
+      rq.onsuccess = () => {
+        const db = rq.result;
+        // 나중에 새 판이 저장소를 올리려 할 때 이 창이 막지 않도록 비켜 준다
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        resolve(db);
+      };
       rq.onerror = () => reject(rq.error);
     });
   }
@@ -82,14 +90,18 @@ function upsert(list, item) {
   else list.push(item);
 }
 
+const byTime = (a, b) => a.ts - b.ts || (a.createdAt || 0) - (b.createdAt || 0);
+
 export async function init() {
-  const [records, meds, medLogs, appts, settings] = await Promise.all(STORE_NAMES.map(getAll));
+  const [records, meds, medLogs, appts, settings, shots, effects] = await Promise.all(STORE_NAMES.map(getAll));
   store.records = records;
   sortRecords();
   store.meds = meds.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   store.medLogs = new Map(medLogs.map((l) => [l.id, l]));
   store.appts = appts;
   store.settings = Object.fromEntries(settings.map((s) => [s.key, s.value]));
+  store.shots = shots.sort(byTime);
+  store.effects = effects.sort(byTime);
 }
 
 // ── 설정 ─────────────────────────────────────────────────────────────
@@ -107,6 +119,59 @@ export const profile = () => getSetting('profile', {});
 export const goals = () => ({ ...DEFAULT_GOALS, ...getSetting('goals', {}) });
 export const targets = () => getSetting('targets', {});
 export const uiPrefs = () => ({ fontScale: 0, theme: 'auto', inputMode: 'wheel', ...getSetting('ui', {}) });
+
+// 오늘 화면의 물 빠른 단추(mL)
+export function waterQuick() {
+  const q = getSetting('water', {}).quick;
+  return Array.isArray(q) && q.length ? q : DEFAULT_WATER_QUICK;
+}
+
+// 다이어트 주사 설정. stockCount: 넣어 둔 남은 횟수(null이면 세지 않음), stockSince: 그 횟수를 넣은 시각
+export const shotPrefs = () => ({
+  drug: SHOT_DRUGS[0].id, dose: SHOT_DRUGS[0].doses[0], stockCount: null, stockSince: 0,
+  startKg: null, goalKg: null, alarmOn: true, alarmTime: '09:00', ...getSetting('shot', {}),
+});
+
+// 알람 설정. times: 약 먹는 때별 시각
+export function alarmPrefs() {
+  const a = getSetting('alarm', {});
+  return { on: a.on !== false, sound: a.sound !== false, vibrate: a.vibrate !== false, times: { ...DEFAULT_ALARM_TIMES, ...(a.times || {}) } };
+}
+
+// ── 화면에 보일 항목 (켜고 끄기 · 순서) ─────────────────────────────
+export const SECTION_KEYS = ['meds', 'appts', 'shot'];
+
+// 저장해 둔 순서·숨김 목록을 지금 있는 항목에 맞춘다. 새로 생긴 항목은 뒤에 켜진 채로 붙는다.
+export function resolveItems(saved, ids) {
+  const s = saved && typeof saved === 'object' ? saved : {};
+  const order = (Array.isArray(s.order) ? s.order : []).filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i);
+  for (const id of ids) if (!order.includes(id)) order.push(id);
+  const hidden = new Set((Array.isArray(s.hidden) ? s.hidden : []).filter((id) => ids.includes(id)));
+  return order.map((id) => ({ id, shown: !hidden.has(id) }));
+}
+
+function resolveSections(saved) {
+  const sec = saved && saved.sections && typeof saved.sections === 'object' ? saved.sections : {};
+  return Object.fromEntries(SECTION_KEYS.map((k) => [k, sec[k] !== false]));
+}
+
+export function layout() {
+  const saved = getSetting('layout', {});
+  return { items: resolveItems(saved, TYPE_IDS), sections: resolveSections(saved) };
+}
+
+export async function saveLayout({ items, sections }) {
+  await setSetting('layout', {
+    order: items.map((x) => x.id),
+    hidden: items.filter((x) => !x.shown).map((x) => x.id),
+    sections: resolveSections({ sections }),
+  });
+}
+
+// 켜 둔 항목을 내가 정한 순서대로. group('measure'|'habit')을 주면 그 묶음만.
+export function shownMetrics(group) {
+  return layout().items.filter((x) => x.shown).map((x) => METRIC[x.id]).filter((m) => !group || m.group === group);
+}
 
 // 판정에 넘기는 내 정보
 export function ctx(tag) {
@@ -166,6 +231,7 @@ export async function saveMed(input) {
     slots: SLOT_KEYS.filter((k) => (input.slots || []).includes(k)),
     note: str(input.note, 200),
     active: input.active !== false,
+    alarm: input.alarm !== false, // 먹을 시간에 알람을 울릴지
     createdAt: input.createdAt || Date.now(),
   };
   await write('meds', (s) => s.put(med));
@@ -220,16 +286,70 @@ export async function deleteAppt(id) {
   store.appts = store.appts.filter((a) => a.id !== id);
 }
 
+// ── 다이어트 주사 · 주사 뒤 증상 ─────────────────────────────────────
+const SITE_IDS = SHOT_SITES.map((s) => s.id);
+const EFFECT_IDS = SIDE_EFFECTS.map(([k]) => k);
+
+export async function saveShot(input) {
+  const now = Date.now();
+  const shot = {
+    id: input.id || uid(),
+    ts: input.ts,
+    d: localDate(input.ts),
+    drug: input.drug,
+    dose: input.dose,
+    site: SITE_IDS.includes(input.site) ? input.site : '',
+    memo: str(input.memo, 200),
+    useStock: !!input.useStock, // 남은 횟수에서 한 번 뺐는지
+    createdAt: input.createdAt || now,
+    updatedAt: now,
+  };
+  await write('shots', (s) => s.put(shot));
+  upsert(store.shots, shot);
+  store.shots.sort(byTime);
+  return shot;
+}
+
+export async function deleteShot(id) {
+  await write('shots', (s) => s.delete(id));
+  store.shots = store.shots.filter((x) => x.id !== id);
+}
+
+export async function saveEffect(input) {
+  const now = Date.now();
+  const effect = {
+    id: input.id || uid(),
+    ts: input.ts,
+    d: localDate(input.ts),
+    symptoms: EFFECT_IDS.filter((k) => (input.symptoms || []).includes(k)),
+    severity: [1, 2, 3].includes(input.severity) ? input.severity : 1,
+    memo: str(input.memo, 200),
+    createdAt: input.createdAt || now,
+    updatedAt: now,
+  };
+  await write('effects', (s) => s.put(effect));
+  upsert(store.effects, effect);
+  store.effects.sort(byTime);
+  return effect;
+}
+
+export async function deleteEffect(id) {
+  await write('effects', (s) => s.delete(id));
+  store.effects = store.effects.filter((x) => x.id !== id);
+}
+
 // ── 백업 ─────────────────────────────────────────────────────────────
 export function exportData() {
   return {
     app: 'health-note',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     records: store.records,
     meds: store.meds,
     medLogs: [...store.medLogs.values()],
     appointments: store.appts,
+    shots: store.shots,
+    effects: store.effects,
     settings: store.settings,
   };
 }
@@ -291,7 +411,47 @@ function cleanMed(m) {
     slots: SLOT_KEYS.filter((k) => Array.isArray(m.slots) && m.slots.includes(k)),
     note: str(m.note, 200),
     active: m.active !== false,
+    alarm: m.alarm !== false,
     createdAt: Number(m.createdAt) || Date.now(),
+  };
+}
+
+function cleanShot(s) {
+  if (!s || typeof s !== 'object') return null;
+  const drug = SHOT_DRUGS.find((d) => d.id === s.drug);
+  const ts = Number(s.ts);
+  const dose = Number(s.dose);
+  if (!drug || !Number.isFinite(ts) || ts <= 0 || !drug.doses.includes(dose)) return null;
+  return {
+    id: str(s.id, 64) || uid(),
+    ts,
+    d: localDate(ts),
+    drug: drug.id,
+    dose,
+    site: SITE_IDS.includes(s.site) ? s.site : '',
+    memo: str(s.memo, 200),
+    useStock: !!s.useStock,
+    createdAt: Number(s.createdAt) || ts,
+    updatedAt: Number(s.updatedAt) || ts,
+  };
+}
+
+function cleanEffect(e) {
+  if (!e || typeof e !== 'object') return null;
+  const ts = Number(e.ts);
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  const symptoms = EFFECT_IDS.filter((k) => Array.isArray(e.symptoms) && e.symptoms.includes(k));
+  const memo = str(e.memo, 200);
+  if (!symptoms.length && !memo) return null;
+  return {
+    id: str(e.id, 64) || uid(),
+    ts,
+    d: localDate(ts),
+    symptoms,
+    severity: [1, 2, 3].includes(e.severity) ? e.severity : 1,
+    memo,
+    createdAt: Number(e.createdAt) || ts,
+    updatedAt: Number(e.updatedAt) || ts,
   };
 }
 
@@ -348,6 +508,40 @@ export function cleanSettings(s) {
       inputMode: ['wheel', 'type'].includes(s.ui.inputMode) ? s.ui.inputMode : 'wheel',
     };
   }
+  if (s.layout && typeof s.layout === 'object') {
+    const items = resolveItems(s.layout, TYPE_IDS);
+    out.layout = {
+      order: items.map((x) => x.id),
+      hidden: items.filter((x) => !x.shown).map((x) => x.id),
+      sections: resolveSections(s.layout),
+    };
+  }
+  if (s.water && typeof s.water === 'object' && Array.isArray(s.water.quick)) {
+    const quick = s.water.quick.map((x) => intIn(x, 10, 3000)).filter(Boolean).slice(0, 3);
+    if (quick.length) out.water = { quick };
+  }
+  if (s.shot && typeof s.shot === 'object') {
+    const drug = SHOT_DRUGS.find((d) => d.id === s.shot.drug) || SHOT_DRUGS[0];
+    const dose = Number(s.shot.dose);
+    out.shot = {
+      drug: drug.id,
+      dose: drug.doses.includes(dose) ? dose : drug.doses[0],
+      stockCount: intIn(s.shot.stockCount, 0, 99),
+      stockSince: Number(s.shot.stockSince) > 0 ? Number(s.shot.stockSince) : 0,
+      startKg: numIn(s.shot.startKg, 20, 300),
+      goalKg: numIn(s.shot.goalKg, 20, 300),
+      alarmOn: s.shot.alarmOn !== false,
+      alarmTime: TIME_RE.test(s.shot.alarmTime || '') ? s.shot.alarmTime : '09:00',
+    };
+  }
+  if (s.alarm && typeof s.alarm === 'object') {
+    const times = {};
+    for (const k of SLOT_KEYS) {
+      const t = s.alarm.times && s.alarm.times[k];
+      times[k] = TIME_RE.test(t || '') ? t : DEFAULT_ALARM_TIMES[k];
+    }
+    out.alarm = { on: s.alarm.on !== false, sound: s.alarm.sound !== false, vibrate: s.alarm.vibrate !== false, times };
+  }
   return out;
 }
 
@@ -367,6 +561,8 @@ export function sanitizeBackup(data) {
     meds,
     medLogs,
     appointments: arr(data.appointments).map(cleanAppt).filter(Boolean),
+    shots: arr(data.shots).map(cleanShot).filter(Boolean),
+    effects: arr(data.effects).map(cleanEffect).filter(Boolean),
     settings: cleanSettings(data.settings),
   };
 }
@@ -381,12 +577,14 @@ export async function importData(data, mode) {
   clean.meds.forEach((m) => tx.objectStore('meds').put(m));
   clean.medLogs.forEach((l) => tx.objectStore('medLogs').put(l));
   clean.appointments.forEach((a) => tx.objectStore('appointments').put(a));
+  clean.shots.forEach((x) => tx.objectStore('shots').put(x));
+  clean.effects.forEach((x) => tx.objectStore('effects').put(x));
   for (const [key, value] of Object.entries(clean.settings)) {
     if (mode === 'replace' || store.settings[key] === undefined) tx.objectStore('settings').put({ key, value });
   }
   await txDone(tx);
   await init();
-  return { records: clean.records.length, meds: clean.meds.length, appointments: clean.appointments.length };
+  return { records: clean.records.length, meds: clean.meds.length, appointments: clean.appointments.length, shots: clean.shots.length };
 }
 
 export async function clearAll() {

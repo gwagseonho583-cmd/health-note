@@ -1,5 +1,5 @@
 // 입력 화면: 항목 선택 → 색 막대 → 굴리는 숫자(또는 직접 입력) → 날짜·구분·메모 → 기준표
-import { METRICS, METRIC, EXERCISE } from '../ranges.js';
+import { METRIC, EXERCISE } from '../ranges.js';
 import { classify, segmentsFor, hintFor, round1, exerciseSummary } from '../classify.js';
 import * as db from '../db.js';
 import { h, clear, badge, toast, chips, meter, confirmSheet } from '../ui.js';
@@ -42,9 +42,13 @@ function wheelColumn(f, value, onChange) {
 }
 
 export function render(root, r) {
-  const type = METRIC[r.arg] ? r.arg : lastType;
+  // 항목 줄에는 켜 둔 항목만 보인다. 꺼 둔 항목도 주소로 직접 들어오면(예전 기록 고치기) 그대로 연다.
+  const shown = db.shownMetrics();
+  let type = METRIC[r.arg] ? r.arg : lastType;
+  if (!METRIC[r.arg] && shown.length && !shown.some((x) => x.id === type)) type = shown[0].id;
   lastType = type;
   const m = METRIC[type];
+  const chipList = shown.some((x) => x.id === type) ? shown : [...shown, m];
   const editing = r.query.id ? db.store.records.find((x) => x.id === r.query.id && x.type === type) || null : null;
   const prefs = db.uiPrefs();
   const typed = m.input === 'number' || prefs.inputMode === 'type';
@@ -111,7 +115,7 @@ export function render(root, r) {
   const form = h('section', { class: 'card input-card' });
   const tableHost = h('div', {});
   root.append(
-    chips(METRICS.map((x) => [x.id, x.name]), type, (id) => go(`#/input/${id}`), { scroll: true, label: '항목 선택' }),
+    chips(chipList.map((x) => [x.id, x.name]), type, (id) => go(`#/input/${id}`), { scroll: true, label: '항목 선택' }),
     scaleHost, alertHost, form);
 
   function habitSummary() {

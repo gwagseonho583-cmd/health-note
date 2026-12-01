@@ -7,7 +7,7 @@ import { field, numInput } from '../forms.js';
 import { buildBackup, buildCSV, backupName, csvName, downloadBlob, canShareFile, shareFile } from '../backup.js';
 import { refresh } from '../nav.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 function profileCard() {
   const p = { sex: '', birthYear: null, heightCm: null, ...db.profile() };
@@ -32,6 +32,10 @@ function goalsCard() {
   const g = db.goals();
   const t = { bp: { ...(db.targets().bp || {}) }, glucose: { ...(db.targets().glucose || {}) } };
   const saveGoals = async () => { await db.setSetting('goals', g); toast('저장했습니다'); };
+  // 오늘 화면의 물 빠른 단추 두 개(+200, +300 같은 것)
+  const quick = [...db.waterQuick()];
+  while (quick.length < 2) quick.push(quick.length ? quick[0] + 100 : 200);
+  const saveQuick = async () => { await db.setSetting('water', { quick: quick.filter((x) => x != null) }); toast('저장했습니다'); };
   const saveTargets = async () => {
     const out = {};
     if (t.bp.sys && t.bp.dia) out.bp = { sys: t.bp.sys, dia: t.bp.dia };
@@ -43,6 +47,12 @@ function goalsCard() {
     h('h2', { text: '내 목표' }),
     field('하루 걸음 수 목표 (보)', numInput(g.steps, { min: 100, max: 100000 }, (v) => { g.steps = v || 7000; saveGoals(); })),
     field('하루 물 목표 (mL)', numInput(g.waterMl, { min: 100, max: 5000 }, (v) => { g.waterMl = v || 1000; saveGoals(); })),
+    h('div', { class: 'field' },
+      h('span', { class: 'field-label', text: '물 빠른 단추 (mL)' }),
+      h('div', { class: 'field-pair' },
+        numInput(quick[0], { min: 10, max: 3000, placeholder: '예: 200' }, (v) => { quick[0] = v; saveQuick(); }),
+        numInput(quick[1], { min: 10, max: 3000, placeholder: '예: 300' }, (v) => { quick[1] = v; saveQuick(); })),
+      h('span', { class: 'field-hint', text: '자주 마시는 컵·병의 양을 넣어 두면 「오늘」 화면에서 한 번에 더합니다. 다른 양은 「직접」으로 넣습니다.' })),
     h('div', { class: 'field' },
       h('span', { class: 'field-label', text: '혈압 목표 (선택)' }),
       h('div', { class: 'field-pair' },
@@ -68,8 +78,14 @@ function linksCard() {
     h('span', { class: 'item-ic' }, icon(ic, 20)),
     h('span', { class: 'item-main' }, h('strong', { text: title }), h('span', { class: 'muted', text: sub })),
     icon('next', 18));
+  const lay = db.layout();
+  const hidden = lay.items.filter((x) => !x.shown).length;
+  const alarm = db.alarmPrefs();
   return h('section', { class: 'card list-card' },
+    row('#/items', 'sliders', '항목 편집', hidden ? `꺼 둔 항목 ${hidden}개 · 켜고 끄기와 순서` : '쓰는 항목만 켜고 순서 바꾸기'),
     row('#/meds', 'pill', '약 관리', `등록한 약 ${db.store.meds.length}개`),
+    row('#/alarms', 'bell', '알람 설정', alarm.on ? '약 먹는 시각 · 주사 알람 · 소리와 진동' : '알람이 꺼져 있습니다'),
+    row('#/shot', 'syringe', '다이어트 주사 기록', `주사 기록 ${db.store.shots.length}건`),
     row('#/appts', 'hospital', '병원 일정', `등록한 일정 ${db.store.appts.length}건`),
     row('#/ref', 'book', '정상 범위 기준표', '모든 항목의 구간과 출처'));
 }
@@ -123,7 +139,7 @@ function backupCard() {
       }
     };
     const sheet = openSheet('백업 불러오기', h('div', {},
-      h('p', { text: `이 파일에는 기록 ${preview.records.length}건, 약 ${preview.meds.length}개, 병원 일정 ${preview.appointments.length}건이 들어 있습니다.` }),
+      h('p', { text: `이 파일에는 기록 ${preview.records.length}건, 약 ${preview.meds.length}개, 병원 일정 ${preview.appointments.length}건, 주사 기록 ${preview.shots.length}건이 들어 있습니다.` }),
       h('p', { class: 'muted small', text: `지금 이 기기에는 기록 ${db.store.records.length}건이 있습니다.` }),
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn primary', onclick: () => run('merge') }, '지금 기록에 합치기')),
@@ -184,7 +200,8 @@ function aboutCard() {
       h('li', { text: '기록은 인터넷으로 보내지 않고 이 기기의 브라우저 안에만 저장합니다.' }),
       h('li', { text: '브라우저의 「인터넷 사용 기록·사이트 데이터 삭제」를 하면 기록도 지워집니다. 백업 파일을 가끔 저장해 두세요.' }),
       h('li', { text: '홈 화면에 설치: 안드로이드 크롬은 메뉴(⋮) → 「홈 화면에 추가」, 아이폰 사파리는 공유 → 「홈 화면에 추가」, PC 크롬·엣지는 주소창 오른쪽 설치 단추.' }),
-      h('li', { text: '앱이 꺼져 있을 때 울리는 복약 알람은 없습니다. 병원 일정은 「캘린더에 넣기」로 폰 캘린더 알림을 쓸 수 있습니다.' })),
+      h('li', { text: '약·주사 알람은 앱 화면이 열려 있을 때만 울립니다. 꺼져 있을 때는 「알람 설정」의 캘린더 파일로 폰 캘린더 알림을 쓸 수 있습니다.' }),
+      h('li', { text: '걸음 수는 폰의 만보기 센서를 읽지 못해서, 직접 넣거나 화면이 켜져 있는 동안의 움직임으로 셉니다.' })),
     h('p', { class: 'disclaimer', text: DISCLAIMER }),
     h('p', { class: 'muted small', text: `내 건강수첩 ${APP_VERSION}` }));
 }

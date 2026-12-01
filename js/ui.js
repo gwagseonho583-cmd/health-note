@@ -68,6 +68,13 @@ const ICONS = {
   hospital: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 2 }], 'M12 8v8', 'M8 12h8'],
   book: ['M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z', 'M5 17a3 3 0 0 1 3-3h11'],
   user: [['circle', { cx: 12, cy: 8, r: 4 }], 'M4 21a8 8 0 0 1 16 0'],
+  up: ['M5 15l7-7 7 7'],
+  down: ['M5 9l7 7 7-7'],
+  syringe: ['M18 3l3 3', 'M19.5 4.5L16 8', 'M14 6l4 4', 'M15 7l-8 8 2 2 8-8', 'M8 16l-5 5'],
+  bell: ['M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z', 'M10 21h4'],
+  walk: ['M3 12h4l3-7 4 14 3-7h4'],
+  alert: [['circle', { cx: 12, cy: 12, r: 9 }], 'M12 7.5V13', 'M12 16.5h.01'],
+  scale: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }], 'M8.5 10a5 5 0 0 1 7 0', 'M12 10.5l1.5-2'],
 };
 
 export function icon(name, size = 24) {

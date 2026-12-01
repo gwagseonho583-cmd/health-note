@@ -1,5 +1,5 @@
 // 기록 화면: 항목 필터 · 검색 · 달력 · 날짜별 목록 · 수정/삭제
-import { METRICS, METRIC, tagLabel } from '../ranges.js';
+import { METRIC, tagLabel } from '../ranges.js';
 import * as db from '../db.js';
 import { h, clear, badge, icon, openSheet, confirmSheet, toast } from '../ui.js';
 import { recDot, describeRecord, recordSub, alertBox } from './common.js';
@@ -37,9 +37,12 @@ export function render(root, r) {
   if (r.query.date !== undefined) st.date = /^\d{4}-\d{2}-\d{2}$/.test(r.query.date) ? r.query.date : '';
   st.limit = 100;
 
+  // 항목 고르기: 켜 둔 항목 + 꺼 두었어도 기록이 남아 있는 항목
+  const used = new Set(db.store.records.map((rec) => rec.type));
+  const options = db.layout().items.filter((x) => x.shown || used.has(x.id) || x.id === st.type).map((x) => METRIC[x.id]);
   const select = h('select', { class: 'select', 'aria-label': '항목 필터' },
     Object.entries(GROUPS).map(([value, text]) => h('option', { value, text })),
-    METRICS.map((m) => h('option', { value: m.id, text: m.name })));
+    options.map((m) => h('option', { value: m.id, text: m.name })));
   select.value = st.type;
   select.addEventListener('change', () => { st.type = select.value; st.limit = 100; drawList(); });
 
